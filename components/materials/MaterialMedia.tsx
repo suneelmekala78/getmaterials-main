@@ -85,6 +85,108 @@ async function renderPdfPage(url: string, pageNum: number, scale: number) {
   return canvas.toDataURL("image/jpeg", scale >= 1 ? 0.86 : 0.72);
 }
 
+const firstPageThumbCache = new Map<string, Promise<string>>();
+
+function getPdfFirstPageThumb(url: string) {
+  if (!firstPageThumbCache.has(url)) {
+    firstPageThumbCache.set(
+      url,
+      renderPdfPage(url, 1, 0.55).catch((error: unknown) => {
+        firstPageThumbCache.delete(url);
+        throw error;
+      })
+    );
+  }
+  return firstPageThumbCache.get(url)!;
+}
+
+function FileCardThumb({
+  kind,
+  title,
+  url,
+  officeKind,
+  thumbnail,
+}: {
+  kind: PreviewItem["kind"];
+  title: string;
+  url: string;
+  officeKind?: string;
+  thumbnail?: string;
+}) {
+  const [preview, setPreview] = useState<string | null>(thumbnail || null);
+  const [loading, setLoading] = useState(kind === "pdf" && !thumbnail);
+
+  useEffect(() => {
+    if (thumbnail) {
+      setPreview(thumbnail);
+      setLoading(false);
+      return;
+    }
+    if (kind === "image" && url) {
+      setPreview(url);
+      setLoading(false);
+      return;
+    }
+    if (kind !== "pdf" || !url) {
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    getPdfFirstPageThumb(url)
+      .then((src) => {
+        if (!cancelled) {
+          setPreview(src);
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [kind, url, thumbnail]);
+
+  const kindLabel = kind === "pdf" ? "PDF" : officeKind || "Document";
+
+  return (
+    <div className="bg-white">
+      <div className="relative aspect-[3/4] bg-slate-50">
+        {preview ? (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={preview}
+              alt=""
+              className="h-full w-full object-cover object-top"
+            />
+            <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
+              {kindLabel}
+            </span>
+          </>
+        ) : loading ? (
+          <div className="flex h-full items-center justify-center">
+            <div className="h-8 w-8 animate-pulse rounded-lg bg-slate-200" />
+          </div>
+        ) : (
+          <div className="flex h-full flex-col items-center justify-center px-3 text-center">
+            <FileText
+              className={`mb-2 h-10 w-10 ${kind === "pdf" ? "text-red-600" : "text-amber-600"}`}
+            />
+            <p className="text-xs font-bold text-slate-800">{kindLabel}</p>
+          </div>
+        )}
+      </div>
+      <div className="border-t border-slate-100 px-2 py-2">
+        <p className="line-clamp-2 text-center text-[11px] font-semibold leading-snug text-slate-800" title={title}>
+          {title}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function youtubeEmbed(id?: string | null) {
   return id ? `https://www.youtube.com/embed/${id}?autoplay=1` : null;
 }
@@ -148,26 +250,16 @@ function DocumentsPreview({
           kind: item.kind === "pdf" ? "PDF" : item.officeKind || "Document",
         }));
 
-  if (items.length === 1 && current.kind === "pdf") {
-    return <PdfPreview url={current.url} title={current.title} />;
-  }
-  if (items.length === 1 && current.kind === "office") {
-    return (
-      <OfficePreview
-        key={current.url}
-        url={current.url}
-        title={current.title}
-        kind={current.officeKind || "Document"}
-        files={downloadFiles}
-        materialId={materialId}
-      />
-    );
-  }
+  const multi = items.length > 1;
 
   return (
     <section id="preview" className="scroll-mt-28 bg-white rounded-2xl border border-slate-200 p-6">
       <h2 className="text-lg font-bold text-slate-900 mb-1">Preview</h2>
-      <p className="text-sm text-slate-500 mb-4">{items.length} files — tap a file to preview it</p>
+      {multi ? (
+        <p className="text-sm text-slate-500 mb-4">{items.length} files — tap a file to preview it</p>
+      ) : (
+        <p className="text-sm text-slate-500 mb-4">Tap the file to open the full preview</p>
+      )}
       <h3 className="text-lg font-bold text-slate-900 mb-3">Files</h3>
       <div className="flex items-center gap-3 overflow-x-auto pb-2">
         {items.map((item, index) => (
@@ -176,14 +268,19 @@ function DocumentsPreview({
             type="button"
             onClick={() => setActive(index)}
             className={`w-[148px] shrink-0 rounded-xl border bg-white overflow-hidden transition-all ${
-              index === active ? "border-violet-400 shadow-sm ring-2 ring-violet-100" : "border-slate-200 hover:border-violet-300"
+              index === active
+                ? "border-violet-400 shadow-sm ring-2 ring-violet-100"
+                : "border-slate-200 hover:border-violet-300"
             }`}
+            title={item.title}
           >
-            <div className="aspect-[3/4] bg-slate-50 flex flex-col items-center justify-center px-3 text-center">
-              <FileText className={`w-10 h-10 mb-2 ${item.kind === "pdf" ? "text-red-600" : "text-amber-600"}`} />
-              <p className="text-xs font-bold text-slate-800">{item.kind === "pdf" ? "PDF" : item.officeKind || "Document"}</p>
-              <p className="text-[10px] text-slate-500 mt-1 line-clamp-2">{item.title}</p>
-            </div>
+            <FileCardThumb
+              kind={item.kind}
+              title={item.title}
+              url={item.url}
+              officeKind={item.officeKind}
+              thumbnail={item.thumbnail}
+            />
           </button>
         ))}
       </div>
@@ -202,30 +299,32 @@ function DocumentsPreview({
       </div>
       {downloadFiles.length > 0 && materialId ? (
         <>
-        <h3 className="text-lg font-bold text-slate-900 mt-6 mb-2">Downloads</h3>
-        <ul className="divide-y divide-slate-100 border-t border-slate-100">
-          {downloadFiles.map((file, index) => (
-            <li key={`${file.url}-${index}`} className="py-3 flex items-center gap-3">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-slate-900 truncate">{file.fileName || file.title}</p>
-                <p className="text-xs text-slate-500">
-                  {file.kind}
-                  {file.size ? ` · ${file.size}` : ""}
-                </p>
-              </div>
-              <DownloadButton
-                materialId={materialId}
-                fileUrl={file.url}
-                fileName={file.fileName || file.title}
-                index={index}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-violet-600 text-white text-sm font-semibold hover:opacity-90"
-              >
-                <Download className="w-4 h-4" />
-                Download
-              </DownloadButton>
-            </li>
-          ))}
-        </ul>
+          <h3 className="text-lg font-bold text-slate-900 mt-6 mb-2">Downloads</h3>
+          <ul className="divide-y divide-slate-100 border-t border-slate-100">
+            {downloadFiles.map((file, index) => (
+              <li key={`${file.url}-${index}`} className="py-3 flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-slate-900 truncate">
+                    {file.fileName || file.title}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {file.kind}
+                    {file.size ? ` · ${file.size}` : ""}
+                  </p>
+                </div>
+                <DownloadButton
+                  materialId={materialId}
+                  fileUrl={file.url}
+                  fileName={file.fileName || file.title}
+                  index={index}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-violet-600 text-white text-sm font-semibold hover:opacity-90"
+                >
+                  <Download className="w-4 h-4" />
+                  Download
+                </DownloadButton>
+              </li>
+            ))}
+          </ul>
         </>
       ) : null}
     </section>
@@ -317,12 +416,14 @@ function OfficePreview({
           type="button"
           onClick={() => setOpen(true)}
           className="w-[148px] shrink-0 rounded-xl border border-slate-200 bg-white overflow-hidden hover:border-violet-300 hover:shadow-sm transition-all"
+          title={title}
         >
-          <div className="aspect-[3/4] bg-slate-50 flex flex-col items-center justify-center px-3 text-center">
-            <FileText className="w-10 h-10 text-amber-600 mb-2" />
-            <p className="text-xs font-bold text-slate-800">{kind}</p>
-            <p className="text-[10px] text-slate-500 mt-1 line-clamp-2">{title}</p>
-          </div>
+          <FileCardThumb
+            kind="office"
+            title={title}
+            url={url}
+            officeKind={kind}
+          />
         </button>
       </div>
       </>
@@ -460,10 +561,16 @@ function PdfPreview({ url, title, hideShell = false }: { url: string; title: str
                     type="button"
                     onClick={() => setOpenPage(page)}
                     className="w-[148px] shrink-0 rounded-xl border border-slate-200 bg-white overflow-hidden hover:border-violet-300 hover:shadow-sm transition-all"
+                    title={page === 1 ? title : `Page ${page}`}
                   >
                     <div className="aspect-[3/4] bg-white">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={src} alt={`Page ${page}`} className="w-full h-full object-contain object-top" />
+                    </div>
+                    <div className="border-t border-slate-100 px-2 py-2">
+                      <p className="line-clamp-2 text-center text-[11px] font-semibold leading-snug text-slate-800">
+                        {page === 1 ? title : `Page ${page}`}
+                      </p>
                     </div>
                   </button>
                 );
@@ -471,8 +578,13 @@ function PdfPreview({ url, title, hideShell = false }: { url: string; title: str
               {Array.from({ length: placeholders }, (_, index) => (
                 <div
                   key={`sk-${index}`}
-                  className="w-[148px] shrink-0 aspect-[3/4] rounded-xl border border-slate-200 bg-slate-50 animate-pulse"
-                />
+                  className="w-[148px] shrink-0 rounded-xl border border-slate-200 bg-slate-50 overflow-hidden"
+                >
+                  <div className="aspect-[3/4] animate-pulse bg-slate-100" />
+                  <div className="border-t border-slate-100 px-2 py-2">
+                    <div className="mx-auto h-3 w-16 animate-pulse rounded bg-slate-100" />
+                  </div>
+                </div>
               ))}
             </div>
             <button

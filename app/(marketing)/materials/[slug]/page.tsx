@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
-import { connectDB, Material, User, MaterialView } from "@/lib/database";
+import { connectDB, Material, User, MaterialView, Ad } from "@/lib/database";
+import AdCarousel from "@/components/ads/AdCarousel";
+import ExpandableDescription from "@/components/materials/ExpandableDescription";
+import { getAdSlot, slotQueryValues } from "@/lib/ad-slots";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import type { Metadata } from "next";
@@ -163,41 +166,49 @@ export default async function MaterialViewPage({ params }: Props) {
   const uploaderId = material.uploadedBy?._id;
   const uploaderSlug = material.uploadedBy?.slug || uploaderId;
 
-  const [relatedMaterials, moreFromUploader, uploaderStats, bookmarkUser] = await Promise.all([
-    Material.find({
-      ...published,
-      subject: material.subject?._id,
-      _id: { $ne: material._id },
-    })
-      .populate("uploadedBy", "name")
-      .sort({ downloads: -1, createdAt: -1 })
-      .limit(8)
-      .lean(),
-    uploaderId
-      ? Material.find({
-          ...published,
-          uploadedBy: uploaderId,
-          _id: { $ne: material._id },
-        })
-          .sort({ createdAt: -1 })
-          .limit(4)
-          .lean()
-      : [],
-    uploaderId
-      ? Material.aggregate([
-          { $match: { ...published, uploadedBy: uploaderId } },
-          {
-            $group: {
-              _id: null,
-              count: { $sum: 1 },
-              downloads: { $sum: "$downloads" },
-              avgRating: ratedAverageExpr,
+  const [relatedMaterials, moreFromUploader, uploaderStats, bookmarkUser, placementAds] =
+    await Promise.all([
+      Material.find({
+        ...published,
+        subject: material.subject?._id,
+        _id: { $ne: material._id },
+      })
+        .populate("uploadedBy", "name")
+        .sort({ downloads: -1, createdAt: -1 })
+        .limit(8)
+        .lean(),
+      uploaderId
+        ? Material.find({
+            ...published,
+            uploadedBy: uploaderId,
+            _id: { $ne: material._id },
+          })
+            .sort({ createdAt: -1 })
+            .limit(4)
+            .lean()
+        : [],
+      uploaderId
+        ? Material.aggregate([
+            { $match: { ...published, uploadedBy: uploaderId } },
+            {
+              $group: {
+                _id: null,
+                count: { $sum: 1 },
+                downloads: { $sum: "$downloads" },
+                avgRating: ratedAverageExpr,
+              },
             },
-          },
-        ])
-      : [],
-    currentUserId ? User.findById(currentUserId).select("bookmarks").lean() : null,
-  ]);
+          ])
+        : [],
+      currentUserId ? User.findById(currentUserId).select("bookmarks").lean() : null,
+      Ad.find({
+        isActive: true,
+        placements: { $in: slotQueryValues("material_detail.below_contributor") },
+      })
+        .sort({ sortOrder: 1, createdAt: -1 })
+        .select("title imageUrl linkUrl openInNewTab")
+        .lean(),
+    ]);
 
   const bookmarked = ((bookmarkUser as any)?.bookmarks || []).some(
     (id: any) => String(id) === String(material._id)
@@ -256,7 +267,7 @@ export default async function MaterialViewPage({ params }: Props) {
   if (isPdfFile({ type: material.type, fileUrl: primaryFileUrl, mimeType: primaryAttachment?.mimeType, fileName: primaryAttachment?.fileName }) && primaryFileUrl) {
     previewItems.push({
       kind: "pdf",
-      title: material.title,
+      title: primaryAttachment?.fileName || material.title,
       url: primaryFileUrl,
       thumbnail: material.thumbnailUrl,
     });
@@ -538,11 +549,8 @@ export default async function MaterialViewPage({ params }: Props) {
 
               {plainDescription ? (
                 <div className="pt-5 border-t border-slate-100">
-                  <h2 className="text-sm font-bold text-slate-900 mb-2">About this material</h2>
-                  <div
-                    className="material-description prose prose-sm max-w-none text-slate-600 break-words [&_*]:max-w-full [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:text-violet-600"
-                    dangerouslySetInnerHTML={{ __html: material.description }}
-                  />
+                  <h2 className="mb-2 text-sm font-bold text-slate-900">About this material</h2>
+                  <ExpandableDescription html={material.description} />
                 </div>
               ) : null}
             </div>
@@ -618,6 +626,22 @@ export default async function MaterialViewPage({ params }: Props) {
                 </div>
                 <p className="text-[11px] text-slate-400 mt-3">Uploaded on {uploadedDate}</p>
               </div>
+
+              {placementAds.length > 0 ? (
+                <AdCarousel
+                  aspect={
+                    getAdSlot("material_detail.below_contributor")?.aspect || "5/4"
+                  }
+                  autoMs={9000}
+                  ads={placementAds.map((ad: any) => ({
+                    _id: String(ad._id),
+                    title: ad.title,
+                    imageUrl: ad.imageUrl,
+                    linkUrl: ad.linkUrl,
+                    openInNewTab: ad.openInNewTab,
+                  }))}
+                />
+              ) : null}
 
               {moreFromUploader.length > 0 && (
                 <SidebarList

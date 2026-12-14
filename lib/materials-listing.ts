@@ -14,6 +14,9 @@ const PUBLISHED = { status: "published", isPublic: true } as const;
 const STATS_REVALIDATE = 300;
 const FILTERS_REVALIDATE = 300;
 const LIST_REVALIDATE = 60;
+/** Caps Data Cache fan-out from `?page=` crawlers while covering large catalogs. */
+const MAX_LIST_PAGE = 100;
+const SORT_VALUES = ["latest", "popular", "downloads", "rating"] as const;
 
 const typeValues = ["pdf", "video", "link", "image", "assignment"] as const;
 const categoryValues = [
@@ -25,6 +28,23 @@ const categoryValues = [
   "reference",
   "other",
 ] as const;
+
+/** Slug/code-like tokens only; drops junk that would otherwise explode cache keys or queries. */
+function sanitizeKeyList(values: string[], maxItems = 20): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of values) {
+    const value = String(raw || "")
+      .trim()
+      .toLowerCase()
+      .slice(0, 80);
+    if (!value || !/^[a-z0-9][a-z0-9._-]*$/.test(value) || seen.has(value)) continue;
+    seen.add(value);
+    out.push(value);
+    if (out.length >= maxItems) break;
+  }
+  return out.sort();
+}
 
 export type MaterialsListParams = {
   type?: QueryParam;
@@ -156,116 +176,129 @@ async function loadChaptersForSubjects(subjectIds: string[]) {
 }
 
 export async function getMaterialsListing(params: MaterialsListParams) {
-  const types = parseList(params.type).filter((item) =>
-    typeValues.includes(item as (typeof typeValues)[number])
-  );
-  const categories = parseList(params.category).filter((item) =>
-    categoryValues.includes(item as (typeof categoryValues)[number])
-  );
+  const types = parseList(params.type)
+    .filter((item) => typeValues.includes(item as (typeof typeValues)[number]))
+    .sort();
+  const categories = parseList(params.category)
+    .filter((item) => categoryValues.includes(item as (typeof categoryValues)[number]))
+    .sort();
   const semesters = parseList(params.semester)
     .map((item) => Number(item))
-    .filter((item) => item >= 1 && item <= 10);
-  const programs = parseList(params.program);
-  const subjectSlugs = parseList(params.subject).sort();
-  const collegeKeys = parseList(params.college)
-    .map((item) => item.toLowerCase())
-    .sort();
-  const chapterSlugs = parseList(params.chapter).sort();
+    .filter((item) => item >= 1 && item <= 10)
+    .sort((a, b) => a - b);
+  // program / subject / college / chapter are free-form (DB-backed), not fixed enums.
+  const programs = sanitizeKeyList(parseList(params.program));
+  const subjectSlugs = sanitizeKeyList(parseList(params.subject));
+  const collegeKeys = sanitizeKeyList(parseList(params.college));
+  const chapterSlugs = sanitizeKeyList(parseList(params.chapter));
   const q = (params.q || "").trim();
   const tag = (params.tag || "").toLowerCase().trim();
-  const sortKey = params.sort || "latest";
-  const page = Math.max(1, Number(params.page) || 1);
+  const sortRaw = (params.sort || "latest").trim().toLowerCase();
+  const sortKey = (SORT_VALUES as readonly string[]).includes(sortRaw) ? sortRaw : "latest";
+  const page = Math.min(MAX_LIST_PAGE, Math.max(1, Number(params.page) || 1));
+
+  const loadListing = async () => {
+    await connectDB();
+
+    const filter: Record<string, unknown> = { ...PUBLISHED };
+    if (types.length) filter.type = { $in: types };
+    if (categories.length) filter.materialCategory = { $in: categories };
+    if (semesters.length) filter.semester = { $in: semesters };
+    if (programs.length) filter.program = { $in: programs };
+    if (tag) filter.tags = tag;
+    if (q) {
+      const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      filter.title = { $regex: escaped, $options: "i" };
+    }
+
+    const [subjectDocs, collegeDocs, chapterDocs] = await Promise.all([
+      subjectSlugs.length
+        ? Subject.find({ slug: { $in: subjectSlugs } }).select("_id").lean()
+        : Promise.resolve([]),
+      collegeKeys.length
+        ? College.find({
+            $or: [
+              { slug: { $in: collegeKeys } },
+              { code: { $in: collegeKeys.map((item) => item.toUpperCase()) } },
+            ],
+          })
+            .select("_id")
+            .lean()
+        : Promise.resolve([]),
+      chapterSlugs.length
+        ? Chapter.find({ slug: { $in: chapterSlugs } }).select("_id").lean()
+        : Promise.resolve([]),
+    ]);
+
+    const subjectIds = (subjectDocs as any[]).map((item) => String(item._id));
+    if (subjectDocs.length) {
+      filter.subject = { $in: (subjectDocs as any[]).map((item) => item._id) };
+    }
+    if (chapterDocs.length) {
+      filter.chapter = { $in: (chapterDocs as any[]).map((item) => item._id) };
+    }
+    if (collegeDocs.length) {
+      const collegeIds = (collegeDocs as any[]).map((item) => item._id);
+      filter.$or = [{ college: { $in: collegeIds } }, { colleges: { $in: collegeIds } }];
+    }
+
+    const PAGE_SIZE = 18;
+    const skip = (page - 1) * PAGE_SIZE;
+    const sort = sortFor(sortKey);
+
+    const [totalMatching, materials, chapters] = await Promise.all([
+      Material.countDocuments(filter),
+      Material.find(filter)
+        .select(
+          "title slug type thumbnailUrl semester views downloads rating attachments subject uploadedBy college"
+        )
+        .populate("subject", "name slug")
+        .populate("uploadedBy", "name role")
+        .populate("college", "name")
+        .sort(sort)
+        .skip(skip)
+        .limit(PAGE_SIZE)
+        .lean(),
+      loadChaptersForSubjects(subjectIds),
+    ]);
+
+    return {
+      totalMatching,
+      page,
+      pageSize: PAGE_SIZE,
+      materials: (materials as any[]).map(serializeMaterial),
+      chapters,
+    };
+  };
+
+  // Skip Data Cache for inputs that can create unbounded (or huge) key spaces:
+  // - free-text `q` / `tag`
+  // - DB-backed free-form keys (program/subject/college/chapter), including invented slugs
+  // - multi-select enum combos (subset explosion across type×category×semester)
+  // Cached path keeps only enum singles + whitelisted sort + capped page.
+  const hasFreeFormFilters =
+    programs.length > 0 ||
+    subjectSlugs.length > 0 ||
+    collegeKeys.length > 0 ||
+    chapterSlugs.length > 0;
+  const hasMultiEnumSelect =
+    types.length > 1 || categories.length > 1 || semesters.length > 1;
+
+  if (q || tag || hasFreeFormFilters || hasMultiEnumSelect) {
+    return loadListing();
+  }
 
   const cacheKey = [
-    "materials-listing-v1",
+    "materials-listing-v2",
     types.join(","),
     categories.join(","),
     semesters.join(","),
-    programs.join(","),
-    subjectSlugs.join(","),
-    collegeKeys.join(","),
-    chapterSlugs.join(","),
-    q.toLowerCase(),
-    tag,
     sortKey,
     String(page),
   ];
 
-  return unstable_cache(
-    async () => {
-      await connectDB();
-
-      const filter: Record<string, unknown> = { ...PUBLISHED };
-      if (types.length) filter.type = { $in: types };
-      if (categories.length) filter.materialCategory = { $in: categories };
-      if (semesters.length) filter.semester = { $in: semesters };
-      if (programs.length) filter.program = { $in: programs };
-      if (tag) filter.tags = tag;
-      if (q) {
-        const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        filter.title = { $regex: escaped, $options: "i" };
-      }
-
-      const [subjectDocs, collegeDocs, chapterDocs] = await Promise.all([
-        subjectSlugs.length
-          ? Subject.find({ slug: { $in: subjectSlugs } }).select("_id").lean()
-          : Promise.resolve([]),
-        collegeKeys.length
-          ? College.find({
-              $or: [
-                { slug: { $in: collegeKeys } },
-                { code: { $in: collegeKeys.map((item) => item.toUpperCase()) } },
-              ],
-            })
-              .select("_id")
-              .lean()
-          : Promise.resolve([]),
-        chapterSlugs.length
-          ? Chapter.find({ slug: { $in: chapterSlugs } }).select("_id").lean()
-          : Promise.resolve([]),
-      ]);
-
-      const subjectIds = (subjectDocs as any[]).map((item) => String(item._id));
-      if (subjectDocs.length) {
-        filter.subject = { $in: (subjectDocs as any[]).map((item) => item._id) };
-      }
-      if (chapterDocs.length) {
-        filter.chapter = { $in: (chapterDocs as any[]).map((item) => item._id) };
-      }
-      if (collegeDocs.length) {
-        const collegeIds = (collegeDocs as any[]).map((item) => item._id);
-        filter.$or = [{ college: { $in: collegeIds } }, { colleges: { $in: collegeIds } }];
-      }
-
-      const PAGE_SIZE = 18;
-      const skip = (page - 1) * PAGE_SIZE;
-      const sort = sortFor(sortKey);
-
-      const [totalMatching, materials, chapters] = await Promise.all([
-        Material.countDocuments(filter),
-        Material.find(filter)
-          .select(
-            "title slug type thumbnailUrl semester views downloads rating attachments subject uploadedBy college"
-          )
-          .populate("subject", "name slug")
-          .populate("uploadedBy", "name role")
-          .populate("college", "name")
-          .sort(sort)
-          .skip(skip)
-          .limit(PAGE_SIZE)
-          .lean(),
-        loadChaptersForSubjects(subjectIds),
-      ]);
-
-      return {
-        totalMatching,
-        page,
-        pageSize: PAGE_SIZE,
-        materials: (materials as any[]).map(serializeMaterial),
-        chapters,
-      };
-    },
-    cacheKey,
-    { revalidate: LIST_REVALIDATE, tags: ["materials-listing"] }
-  )();
+  return unstable_cache(loadListing, cacheKey, {
+    revalidate: LIST_REVALIDATE,
+    tags: ["materials-listing"],
+  })();
 }

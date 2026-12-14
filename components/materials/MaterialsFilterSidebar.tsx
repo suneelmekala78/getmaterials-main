@@ -39,6 +39,15 @@ const FALLBACK_PROGRAMS = [
 
 const semesters = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
+type FilterField =
+  | "type"
+  | "category"
+  | "subject"
+  | "semester"
+  | "college"
+  | "chapter"
+  | "program";
+
 export default function MaterialsFilterSidebar({
   current,
   subjects,
@@ -47,6 +56,8 @@ export default function MaterialsFilterSidebar({
   basePath = "/materials",
   hideSubjects = false,
   hideColleges = false,
+  presentation = "sidebar",
+  onDraftChange,
 }: {
   current: MaterialsQuery;
   subjects: { value: string; label: string }[];
@@ -55,7 +66,20 @@ export default function MaterialsFilterSidebar({
   basePath?: string;
   hideSubjects?: boolean;
   hideColleges?: boolean;
+  /** sidebar = sticky left rail; panel = content only (for filter popup) */
+  presentation?: "sidebar" | "panel";
+  /** When set, filter taps update draft state instead of navigating */
+  onDraftChange?: (next: MaterialsQuery) => void;
 }) {
+  const draftMode = Boolean(onDraftChange);
+
+  const toggleField = (field: FilterField, value: string) => {
+    if (!onDraftChange) return;
+    onDraftChange({
+      ...current,
+      [field]: toggleCsv(current[field], value),
+    });
+  };
   const [subjectQuery, setSubjectQuery] = useState("");
   const [chapterQuery, setChapterQuery] = useState("");
   const [collegeQuery, setCollegeQuery] = useState("");
@@ -113,39 +137,34 @@ export default function MaterialsFilterSidebar({
       .catch(() => {});
   }, []);
 
+  const option = (
+    field: FilterField,
+    item: { value: string; label: string },
+    title?: string
+  ) => (
+    <FilterOption
+      key={`${field}-${item.value}`}
+      draftMode={draftMode}
+      href={materialsHref(current, { [field]: toggleCsv(current[field], item.value) }, basePath)}
+      active={listHas(current[field], item.value)}
+      label={item.label}
+      title={title}
+      onToggle={() => toggleField(field, item.value)}
+    />
+  );
+
   const groups = (
     <>
       <FilterGroup title="Material Type">
-        {types.map((item) => (
-          <FilterLink
-            key={item.value}
-            href={materialsHref(current, { type: toggleCsv(current.type, item.value) }, basePath)}
-            active={listHas(current.type, item.value)}
-            label={item.label}
-          />
-        ))}
+        {types.map((item) => option("type", item))}
       </FilterGroup>
 
       <FilterGroup title="Category">
-        {categories.map((item) => (
-          <FilterLink
-            key={item.value}
-            href={materialsHref(current, { category: toggleCsv(current.category, item.value) }, basePath)}
-            active={listHas(current.category, item.value)}
-            label={item.label}
-          />
-        ))}
+        {categories.map((item) => option("category", item))}
       </FilterGroup>
 
       <FilterGroup title="Program">
-        {programs.map((item) => (
-          <FilterLink
-            key={item.value}
-            href={materialsHref(current, { program: toggleCsv(current.program, item.value) }, basePath)}
-            active={listHas(current.program, item.value)}
-            label={item.label}
-          />
-        ))}
+        {programs.map((item) => option("program", item))}
       </FilterGroup>
 
       {!hideSubjects ? (
@@ -157,14 +176,7 @@ export default function MaterialsFilterSidebar({
           placeholder="Search subjects"
           className="w-full mb-2 px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-violet-400"
         />
-        {filteredSubjects.map((item) => (
-          <FilterLink
-            key={item.value}
-            href={materialsHref(current, { subject: toggleCsv(current.subject, item.value) }, basePath)}
-            active={listHas(current.subject, item.value)}
-            label={item.label}
-          />
-        ))}
+        {filteredSubjects.map((item) => option("subject", item))}
       </FilterGroup>
       ) : null}
 
@@ -183,11 +195,13 @@ export default function MaterialsFilterSidebar({
         />
         {filteredChapters.length ? (
           filteredChapters.map((item, index) => (
-            <FilterLink
-              key={`${item.value}-${index}`}
+            <FilterOption
+              key={`chapter-${item.value}-${index}`}
+              draftMode={draftMode}
               href={materialsHref(current, { chapter: toggleCsv(current.chapter, item.value) }, basePath)}
               active={listHas(current.chapter, item.value)}
               label={item.label}
+              onToggle={() => toggleField("chapter", item.value)}
             />
           ))
         ) : (
@@ -205,29 +219,30 @@ export default function MaterialsFilterSidebar({
           className="w-full mb-2 px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-violet-400"
         />
         {filteredColleges.map((item, index) => (
-          <FilterLink
-            key={`${item.value}-${index}`}
+          <FilterOption
+            key={`college-${item.value}-${index}`}
+            draftMode={draftMode}
             href={materialsHref(current, { college: toggleCsv(current.college, item.value) }, basePath)}
             active={listHas(current.college, item.value)}
             label={item.label}
             title={item.label}
+            onToggle={() => toggleField("college", item.value)}
           />
         ))}
       </FilterGroup>
       ) : null}
 
       <FilterGroup title="Semester">
-        {semesters.map((sem) => (
-          <FilterLink
-            key={sem}
-            href={materialsHref(current, { semester: toggleCsv(current.semester, String(sem)) }, basePath)}
-            active={listHas(current.semester, String(sem))}
-            label={`Semester ${sem}`}
-          />
-        ))}
+        {semesters.map((sem) =>
+          option("semester", { value: String(sem), label: `Semester ${sem}` })
+        )}
       </FilterGroup>
     </>
   );
+
+  if (presentation === "panel") {
+    return <div className="px-3 pb-2">{groups}</div>;
+  }
 
   return (
     <div className="min-w-0 lg:sticky lg:top-24 lg:self-start lg:max-h-[calc(100vh-7rem)]">
@@ -284,25 +299,26 @@ function FilterGroup({ title, children }: { title: string; children: ReactNode }
   );
 }
 
-function FilterLink({
+function FilterOption({
   href,
   active,
   label,
   title,
+  draftMode,
+  onToggle,
 }: {
   href: string;
   active: boolean;
   label: string;
   title?: string;
+  draftMode?: boolean;
+  onToggle?: () => void;
 }) {
-  return (
-    <Link
-      href={href}
-      title={title || label}
-      className={`flex items-start gap-2.5 px-2 py-1.5 rounded-lg text-sm min-w-0 ${
-        active ? "bg-violet-50 text-violet-700 font-semibold" : "text-slate-600 hover:bg-slate-50"
-      }`}
-    >
+  const className = `flex items-start gap-2.5 px-2 py-1.5 rounded-lg text-sm min-w-0 w-full text-left ${
+    active ? "bg-violet-50 text-violet-700 font-semibold" : "text-slate-600 hover:bg-slate-50"
+  }`;
+  const inner = (
+    <>
       <span
         className={`mt-0.5 w-4 h-4 shrink-0 rounded border flex items-center justify-center text-[10px] leading-none ${
           active ? "bg-[var(--primary)] border-[var(--primary)] text-white" : "border-slate-300 bg-white"
@@ -311,6 +327,20 @@ function FilterLink({
         {active ? "✓" : ""}
       </span>
       <span className="min-w-0 flex-1 break-words leading-snug">{label}</span>
+    </>
+  );
+
+  if (draftMode) {
+    return (
+      <button type="button" title={title || label} onClick={onToggle} className={className}>
+        {inner}
+      </button>
+    );
+  }
+
+  return (
+    <Link href={href} title={title || label} className={className}>
+      {inner}
     </Link>
   );
 }

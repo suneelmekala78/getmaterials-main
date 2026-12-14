@@ -172,11 +172,11 @@ export default function Footer() {
               ))}
             </div>
 
-            <div className="mt-6 rounded-2xl bg-[#0a0a0a] p-5 text-white shadow-[0_16px_40px_rgba(0,0,0,0.2)]">
-              <h4 className="text-[12px] font-semibold uppercase tracking-[0.18em] text-violet-300">
+            <div className="mt-6 rounded-2xl border border-[#f3e8ff] bg-white/80 p-5 shadow-[0_10px_30px_rgba(124,58,237,0.06)]">
+              <h4 className="text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--primary)]">
                 Get the app
               </h4>
-              <StoreBadges className="mt-4" />
+              <StoreBadges className="mt-4" tone="onLight" />
             </div>
           </div>
 

@@ -22,10 +22,10 @@ function PlayMark() {
 
 export function StoreBadges({
   className = "",
-  tone = "onDark",
+  tone = "onLight",
 }: {
   className?: string;
-  /** onDark = glass badges for black panels; onLight = solid dark badges for white pages */
+  /** onDark = glass badges for dark panels; onLight = solid dark badges for light pages */
   tone?: "onDark" | "onLight";
 }) {
   const stores = [
@@ -75,28 +75,29 @@ export default function AppDownload() {
   return (
     <section
       id="get-the-app"
-      className="font-marketing relative overflow-hidden bg-[#0a0a0a] px-6 py-14 sm:py-16"
+      className="font-marketing relative overflow-hidden border-y border-[#f3e8ff] bg-[linear-gradient(180deg,#faf8ff_0%,#ffffff_100%)] px-6 py-14 sm:py-16"
     >
       <div
-        className="pointer-events-none absolute inset-0 opacity-80"
-        style={{
-          background:
-            "radial-gradient(ellipse 60% 50% at 15% 20%, rgba(139,92,246,0.22), transparent 55%), radial-gradient(ellipse 45% 40% at 90% 80%, rgba(59,130,246,0.14), transparent 50%)",
-        }}
+        aria-hidden
+        className="pointer-events-none absolute -left-16 top-6 h-52 w-52 rounded-full bg-[#f3e8ff]/70 blur-3xl"
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -right-10 bottom-0 h-44 w-44 rounded-full bg-[#e8f3ff]/70 blur-3xl"
       />
       <div className="relative mx-auto grid max-w-6xl items-center gap-8 lg:grid-cols-[1.15fr_auto] lg:gap-12">
         <div>
-          <p className="text-[12px] font-semibold uppercase tracking-[0.18em] text-violet-300">
+          <p className="text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--primary)]">
             Android and iPhone
           </p>
-          <h2 className="mt-3 text-[1.8rem] font-bold leading-tight tracking-tight text-white sm:text-[2.15rem]">
+          <h2 className="mt-3 text-[1.8rem] font-bold leading-tight tracking-tight text-slate-900 sm:text-[2.15rem]">
             Get the GetMaterials app
           </h2>
-          <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-slate-300 sm:text-base">
+          <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-slate-500 sm:text-base">
             Discover notes, quizzes, and polls on your phone. Free on Google Play and the App Store.
           </p>
         </div>
-        <StoreBadges className="sm:flex-row" />
+        <StoreBadges className="sm:flex-row" tone="onLight" />
       </div>
     </section>
   );

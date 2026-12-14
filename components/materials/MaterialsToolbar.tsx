@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Grid3X3, List, ChevronDown } from "lucide-react";
@@ -41,9 +42,11 @@ function activeTab(current: MaterialsQuery) {
 export default function MaterialsToolbar({
   current,
   basePath = "/materials",
+  filtersButton,
 }: {
   current: MaterialsQuery;
   basePath?: string;
+  filtersButton?: ReactNode;
 }) {
   const router = useRouter();
   const currentTab = activeTab(current);
@@ -54,6 +57,7 @@ export default function MaterialsToolbar({
     <div className="space-y-4">
       <div className="flex flex-col xl:flex-row xl:items-center gap-3 justify-between">
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-1">
+          {filtersButton ? <div className="mr-1 shrink-0">{filtersButton}</div> : null}
           {tabs.map((tab) => {
             const active = currentTab === tab.key;
             const params: MaterialsQuery = {

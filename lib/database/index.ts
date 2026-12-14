@@ -47,9 +47,19 @@ import {
   type ICommunityThread,
   type ICommunityReply,
 } from "./models/community";
+import {
+  Ad as AdModel,
+  AD_PLACEMENTS,
+  AD_SLOTS,
+  AD_SLOT_KEYS,
+  type IAd,
+  type AdPlacement,
+  type AdSlotKey,
+} from "./models/ad";
 
 export { connectDB } from "./connection";
 export { materialCollegeFilter };
+export { AD_PLACEMENTS, AD_SLOTS, AD_SLOT_KEYS };
 
 // Each model file falls back to `mongoose.models.X` so hot reloads reuse the
 // compiled model. That produces a union type whose call signatures mongoose
@@ -71,6 +81,7 @@ export const Article = ArticleModel as Model<IArticle>;
 export const CommunityTopic = CommunityTopicModel as Model<ICommunityTopic>;
 export const CommunityThread = CommunityThreadModel as Model<ICommunityThread>;
 export const CommunityReply = CommunityReplyModel as Model<ICommunityReply>;
+export const Ad = AdModel as Model<IAd>;
 
 export type {
   IUser,
@@ -97,4 +108,7 @@ export type {
   ICommunityTopic,
   ICommunityThread,
   ICommunityReply,
+  IAd,
+  AdPlacement,
+  AdSlotKey,
 };

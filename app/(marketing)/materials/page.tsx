@@ -5,13 +5,13 @@ import {
   Building2,
   Download,
   Layers,
+  Search,
   Star,
   Upload,
 } from "lucide-react";
 import Link from "next/link";
 import type { Metadata } from "next";
-import MaterialsToolbar from "@/components/materials/MaterialsToolbar";
-import MaterialsFilterSidebar from "@/components/materials/MaterialsFilterSidebar";
+import MaterialsBrowseControls from "@/components/materials/MaterialsBrowseControls";
 import MaterialCard from "@/components/materials/MaterialCard";
 import { listingMetadata } from "@/lib/seo";
 import { type QueryParam } from "@/lib/filter-list";
@@ -120,146 +120,157 @@ export default async function MaterialsPage({ searchParams }: Props) {
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-8">
+        <div className="mb-8 grid grid-cols-2 gap-3 md:grid-cols-5">
           {[
-            { icon: BookOpen, label: "Total Materials", value: formatStat(stats.totalMaterials) },
-            { icon: Building2, label: "Colleges", value: formatStat(stats.totalColleges) },
-            { icon: Layers, label: "Subjects", value: formatStat(stats.totalSubjects) },
-            { icon: Download, label: "Downloads", value: formatStat(stats.downloads) },
+            {
+              icon: BookOpen,
+              label: "Total Materials",
+              value: formatStat(stats.totalMaterials),
+              tint: "bg-violet-100 text-violet-700",
+            },
+            {
+              icon: Building2,
+              label: "Colleges",
+              value: formatStat(stats.totalColleges),
+              tint: "bg-sky-100 text-sky-700",
+            },
+            {
+              icon: Layers,
+              label: "Subjects",
+              value: formatStat(stats.totalSubjects),
+              tint: "bg-emerald-100 text-emerald-700",
+            },
+            {
+              icon: Download,
+              label: "Downloads",
+              value: formatStat(stats.downloads),
+              tint: "bg-amber-100 text-amber-700",
+            },
             {
               icon: Star,
               label: "Avg. Rating",
               value: stats.avgRating ? Number(stats.avgRating).toFixed(1) : "—",
+              tint: "bg-rose-100 text-rose-700",
             },
-          ].map((item) => (
-            <div
-              key={item.label}
-              className="bg-white rounded-2xl border border-slate-100 px-4 py-3 flex items-center gap-3"
-            >
-              <item.icon className="w-4 h-4 text-[var(--primary)] shrink-0" />
-              <div>
-                <p className="text-sm font-extrabold text-slate-900 leading-tight">{item.value}</p>
-                <p className="text-[11px] text-slate-500">{item.label}</p>
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <div
+                key={item.label}
+                className="rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.04)]"
+              >
+                <div className={`mb-3 flex h-10 w-10 items-center justify-center rounded-xl ${item.tint}`}>
+                  <Icon className="h-5 w-5" />
+                </div>
+                <p className="text-xl font-extrabold leading-none text-slate-900">{item.value}</p>
+                <p className="mt-1.5 text-xs font-medium text-slate-500">{item.label}</p>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-6 items-start">
-          <MaterialsFilterSidebar
-            current={{
-              type: params.type,
-              category: params.category,
-              subject: params.subject,
-              q: params.q,
-              tag: params.tag,
-              sort: params.sort,
-              view: params.view,
-              semester: params.semester,
-              college: params.college,
-              chapter: params.chapter,
-              program: params.program,
-            }}
-            subjects={filterOptions.subjects}
-            chapters={listing.chapters}
-            colleges={filterOptions.colleges}
+        <form className="mb-5 flex gap-2">
+          <input
+            type="search"
+            name="q"
+            defaultValue={params.q || ""}
+            placeholder="Search materials, subjects, notes..."
+            className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20"
           />
+          <button
+            type="submit"
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
+          >
+            <Search className="h-4 w-4" />
+            <span className="hidden sm:inline">Search</span>
+          </button>
+          <HiddenListInputs name="type" value={params.type} />
+          <HiddenListInputs name="category" value={params.category} />
+          <HiddenListInputs name="subject" value={params.subject} />
+          {params.tag && <input type="hidden" name="tag" value={params.tag} />}
+          {params.sort && <input type="hidden" name="sort" value={params.sort} />}
+          {params.view && <input type="hidden" name="view" value={params.view} />}
+          <HiddenListInputs name="semester" value={params.semester} />
+          <HiddenListInputs name="college" value={params.college} />
+          <HiddenListInputs name="chapter" value={params.chapter} />
+          <HiddenListInputs name="program" value={params.program} />
+        </form>
 
-          <div>
-            <form className="mb-5">
-              <input
-                type="search"
-                name="q"
-                defaultValue={params.q || ""}
-                placeholder="Search materials, subjects, notes..."
-                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20"
+        <MaterialsBrowseControls
+          current={{
+            type: params.type,
+            category: params.category,
+            subject: params.subject,
+            q: params.q,
+            tag: params.tag,
+            sort: params.sort,
+            view: params.view,
+            semester: params.semester,
+            college: params.college,
+            chapter: params.chapter,
+            program: params.program,
+          }}
+          subjects={filterOptions.subjects}
+          chapters={listing.chapters}
+          colleges={filterOptions.colleges}
+        />
+
+        {materials.length === 0 ? (
+          <div className="mt-6 rounded-2xl border border-slate-100 bg-white p-12 text-center">
+            <p className="text-slate-500">No materials match your filters.</p>
+            <Link href="/materials" className="mt-2 inline-block text-sm text-[var(--primary)] hover:underline">
+              Clear filters
+            </Link>
+          </div>
+        ) : (
+          <div
+            className={
+              view === "list"
+                ? "mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2"
+                : "mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+            }
+          >
+            {materials.map((material) => (
+              <MaterialCard
+                key={material._id}
+                material={material}
+                view={view}
+                bookmarked={bookmarkedIds.has(material._id)}
+                loggedIn={Boolean(userId)}
               />
-              <HiddenListInputs name="type" value={params.type} />
-              <HiddenListInputs name="category" value={params.category} />
-              <HiddenListInputs name="subject" value={params.subject} />
-              {params.tag && <input type="hidden" name="tag" value={params.tag} />}
-              {params.sort && <input type="hidden" name="sort" value={params.sort} />}
-              {params.view && <input type="hidden" name="view" value={params.view} />}
-              <HiddenListInputs name="semester" value={params.semester} />
-              <HiddenListInputs name="college" value={params.college} />
-              <HiddenListInputs name="chapter" value={params.chapter} />
-              <HiddenListInputs name="program" value={params.program} />
-            </form>
+            ))}
+          </div>
+        )}
 
-            <MaterialsToolbar
-              current={{
-                type: params.type,
-                category: params.category,
-                subject: params.subject,
-                q: params.q,
-                tag: params.tag,
-                sort: params.sort,
-                view: params.view,
-                semester: params.semester,
-                college: params.college,
-                chapter: params.chapter,
-                program: params.program,
-              }}
-            />
-
-            {materials.length === 0 ? (
-              <div className="bg-white rounded-2xl border border-slate-100 p-12 text-center mt-6">
-                <p className="text-slate-500">No materials match your filters.</p>
-                <Link href="/materials" className="text-sm text-[var(--primary)] hover:underline mt-2 inline-block">
-                  Clear filters
-                </Link>
-              </div>
-            ) : (
-              <div
-                className={
-                  view === "list"
-                    ? "mt-6 space-y-3"
-                    : "mt-6 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4"
-                }
-              >
-                {materials.map((material) => (
-                  <MaterialCard
-                    key={material._id}
-                    material={material}
-                    view={view}
-                    bookmarked={bookmarkedIds.has(material._id)}
-                    loggedIn={Boolean(userId)}
-                  />
-                ))}
-              </div>
+        {totalPages > 1 && (
+          <div className="mt-8 flex items-center justify-center gap-1">
+            {page > 1 && (
+              <Link href={queryForPage(page - 1)} className="rounded-lg px-3 py-1.5 text-sm hover:bg-white">
+                Prev
+              </Link>
             )}
-
-            {totalPages > 1 && (
-              <div className="mt-8 flex items-center justify-center gap-1">
-                {page > 1 && (
-                  <Link href={queryForPage(page - 1)} className="px-3 py-1.5 text-sm rounded-lg hover:bg-white">
-                    Prev
-                  </Link>
-                )}
-                {Array.from({ length: Math.min(totalPages, 7) }, (_, index) => {
-                  const n = index + 1;
-                  return (
-                    <Link
-                      key={n}
-                      href={queryForPage(n)}
-                      className={`min-w-8 h-8 px-2 rounded-lg text-sm font-semibold flex items-center justify-center ${
-                        n === page ? "bg-[var(--primary)] text-white" : "text-slate-600 hover:bg-white"
-                      }`}
-                    >
-                      {n}
-                    </Link>
-                  );
-                })}
-                {totalPages > 7 && <span className="px-2 text-slate-400">…</span>}
-                {page < totalPages && (
-                  <Link href={queryForPage(page + 1)} className="px-3 py-1.5 text-sm rounded-lg hover:bg-white">
-                    Next
-                  </Link>
-                )}
-              </div>
+            {Array.from({ length: Math.min(totalPages, 7) }, (_, index) => {
+              const n = index + 1;
+              return (
+                <Link
+                  key={n}
+                  href={queryForPage(n)}
+                  className={`flex h-8 min-w-8 items-center justify-center rounded-lg px-2 text-sm font-semibold ${
+                    n === page ? "bg-[var(--primary)] text-white" : "text-slate-600 hover:bg-white"
+                  }`}
+                >
+                  {n}
+                </Link>
+              );
+            })}
+            {totalPages > 7 && <span className="px-2 text-slate-400">…</span>}
+            {page < totalPages && (
+              <Link href={queryForPage(page + 1)} className="rounded-lg px-3 py-1.5 text-sm hover:bg-white">
+                Next
+              </Link>
             )}
           </div>
-        </div>
+        )}
 
         <div className="mt-10 bg-white border border-slate-200 rounded-2xl p-5">
           <h3 className="font-semibold text-xs text-slate-600 mb-1.5">Disclaimer</h3>
